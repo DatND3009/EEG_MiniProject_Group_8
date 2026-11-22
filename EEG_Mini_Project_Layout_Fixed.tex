@@ -1,0 +1,499 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\usepackage[margin=2.25cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{hyperref}
+\usepackage{placeins}
+\usepackage{microtype}
+\usepackage{tikz}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{float}
+\graphicspath{{figures/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+\hypersetup{colorlinks=true,linkcolor=black,urlcolor=blue!55!black}
+\raggedbottom
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{12pt}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+\newcommand{\reportfig}[4]{%
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=#2\linewidth,height=0.39\textheight,keepaspectratio]{#1}
+\caption{#3}\label{#4}
+\end{figure}}
+
+\newcommand{\reportfigfixed}[4]{%
+\begin{figure}[H]
+\centering
+\includegraphics[width=#2\linewidth,height=0.39\textheight,keepaspectratio]{#1}
+\caption{#3}\label{#4}
+\end{figure}}
+
+\begin{document}
+\begin{titlepage}
+\begin{tikzpicture}[remember picture,overlay]
+\draw[line width=0.9pt] ([xshift=0.75cm,yshift=-0.75cm]current page.north west) rectangle ([xshift=-0.75cm,yshift=0.75cm]current page.south east);
+\draw[line width=0.35pt] ([xshift=0.92cm,yshift=-0.92cm]current page.north west) rectangle ([xshift=-0.92cm,yshift=0.92cm]current page.south east);
+\end{tikzpicture}
+\centering
+\vspace*{0.55cm}
+{\large\bfseries VIETNAM NATIONAL UNIVERSITY, HANOI\par}
+\vspace{0.17cm}
+{\large\bfseries UNIVERSITY OF ENGINEERING AND TECHNOLOGY\par}
+\vspace{1.1cm}
+\IfFileExists{uet_logo.jpg}{\includegraphics[width=0.19\textwidth,height=3.0cm,keepaspectratio]{uet_logo.jpg}}{%
+\IfFileExists{figures/uet_logo.jpg}{\includegraphics[width=0.19\textwidth,height=3.0cm,keepaspectratio]{figures/uet_logo.jpg}}{\fbox{\parbox[c][2.4cm][c]{2.4cm}{\centering UET LOGO}}}%
+}
+\par\vspace{1.2cm}
+{\Large\bfseries SINGLE-TRIAL EEG ODDBALL CLASSIFICATION\par}
+\vspace{0.4cm}
+{\large\bfseries MINI PROJECT REPORT\par}
+\vspace{0.25cm}
+{\normalsize Signal Preprocessing, Feature Extraction, and Classification\par}
+\vspace{1.2cm}
+{\large\bfseries Group 8\par}
+\vspace{0.35cm}
+{\small
+\renewcommand{\arraystretch}{1.4}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Student ID} & \textbf{Full name} \\
+\midrule
+24022479 & Nguyễn Quang Trường \\
+24022297 & Phan Anh Đức \\
+24022272 & Nguyễn Hoàng Công \\
+24022339 & Nguyễn Minh Hoàng \\
+24022285 & Nguyễn Danh Đạt \\
+\bottomrule
+\end{tabular}\par
+}
+\vfill
+{\normalsize HANOI -- 2026\par}
+\end{titlepage}
+
+\section{Task and Dataset}
+The mini project is to process EEG data and compare classical machine learning with deep learning for single-trial classification of frequent and Target stimuli. The data come from the \emph{Visual Oddball} task of the Nencki--Symfonia EEG/ERP dataset. Its original experiment includes three stimulus conditions: Standard (\texttt{S5}), Target (\texttt{S6}), and Distractor (\texttt{S7}). This mini project exclude Distractor trials and use the binary labels Standard = 0 and Target = 1. The report presents the signal preprocessing, four feature-extraction strategies, 24 ML experiments, six EEGNet experiments, test-set results, and answers to the three assignment questions.
+
+\section{Signal Preprocessing and EEG Inspection}
+
+
+\subsection{Processing the Continuous EEG}
+
+The original EEG recordings were stored in BrainVision format at a sampling frequency of 1,000 Hz. The preprocessing pipeline converted these continuous recordings into cleaned, stimulus-locked epochs suitable for feature extraction and classification. Figure~\ref{fig:pipeline} summarizes the processing sequence applied to all 42 participants.
+
+\reportfig{01_preprocessing_pipeline.png}{0.99}{EEG preprocessing pipeline from continuous recordings to cleaned and labelled epochs.}{fig:pipeline}
+\FloatBarrier
+
+\begin{enumerate}
+
+\item \textbf{Signal quality assessment.}
+
+Before filtering, PyPREP was used to identify potentially problematic EEG channels. The detection procedure examines signal properties such as flat activity, abnormal amplitude variation, and low correlation with other electrodes. These conditions may indicate poor electrode contact, recording problems, or excessive noise.
+
+In the implemented configuration, flat channels were automatically marked as bad, while other detected noisy channels were reported for inspection rather than automatically rejected. Channel interpolation was disabled. This avoided modifying potentially usable signals solely because they were identified as suspicious during quality assessment.
+
+\item \textbf{Band-pass filtering.}
+
+The continuous EEG was filtered between 0.1 and 30 Hz. The lower cutoff reduces slow voltage drift, while the upper cutoff attenuates high-frequency interference, including components of muscle activity.
+
+This frequency range was selected to preserve the relatively slow voltage changes associated with event-related potentials, particularly the P300 response examined in the Oddball task. Filtering reduces unwanted frequency components but does not completely remove artifacts such as eye blinks or muscle movements, which require additional processing.
+
+\item \textbf{ICA artifact removal.}
+
+Independent Component Analysis (ICA) was used to separate the multichannel EEG into components representing different underlying signal sources. These components may contain neural activity as well as artifacts caused by eye movements, muscle activity, cardiac signals, or electrical interference.
+
+Extended Infomax ICA was fitted on a separate copy of the recording filtered between 1 and 100 Hz. The higher high-pass cutoff improves ICA stability by reducing slow drifts, while the wider frequency range retains information useful for separating artifacts. The ICA decomposition used valid EEG channels with a common average reference.
+
+After decomposition, ICLabel estimated the probabilities of seven component categories, including brain activity, eye activity, muscle activity, cardiac activity, line noise, channel noise, and other sources.
+
+In automatic mode, components assigned to the configured artifact categories were selected for removal only when their classification confidence reached at least 0.99. This conservative threshold was intended to reduce the risk of removing components containing useful neural activity.
+
+The identified artifact components were then removed from the main 0.1--30 Hz recording. Using separate signals for ICA fitting and correction allowed the decomposition to benefit from the wider frequency range while preserving the lower-frequency ERP information in the final recording.
+
+\item \textbf{Resampling.}
+
+After ICA correction, the continuous EEG was resampled from 1,000 Hz to 250 Hz. Since the analysis focuses on ERP activity within the filtered 0.1--30 Hz range, the reduced sampling frequency provides sufficient temporal resolution while substantially decreasing data size and computational cost.
+
+Stimulus event indices were resampled together with the EEG signal to preserve their alignment with the recorded brain activity. At 250 Hz, consecutive samples are separated by 4 ms.
+
+\item \textbf{Epoching.}
+
+The continuous recording was divided into individual trials according to the retained Oddball event markers. Each epoch extended from 200 ms before to 800 ms after stimulus onset, producing a one-second segment containing 251 time points, including both endpoints.
+
+The interval before stimulus onset provides a reference for baseline correction, while the post-stimulus interval captures the evoked neural response, including the time range in which P300 activity is expected.
+
+Only Standard and Target events were retained, producing one labelled EEG epoch for each selected stimulus. This transformation converts continuous EEG into individual samples suitable for single-trial classification.
+
+\item \textbf{Baseline correction.}
+
+Each epoch was corrected using the mean voltage recorded between -200 and 0 ms before stimulus onset. This mean was calculated separately for each electrode and trial, then subtracted from the corresponding signal across the entire epoch.
+
+EEG recordings may contain different pre-stimulus voltage offsets across trials due to slow signal fluctuations and recording conditions. Baseline correction reduces these offsets, allowing post-stimulus amplitude changes to be compared more consistently between trials.
+
+This operation does not remove transient artifacts or alter the relative differences between time points within an epoch.
+
+\item \textbf{Artifact epoch rejection.}
+
+Although filtering and ICA reduce several sources of interference, some epochs may still contain unusually large signal fluctuations. A final rejection stage was therefore applied to identify and remove severely contaminated trials.
+
+The implemented \texttt{faster\_channel} method calculates two measurements for every electrode within each epoch: peak-to-peak amplitude (PTP), which measures the difference between maximum and minimum voltage, and variance, which describes overall signal variability.
+
+These measurements are log-transformed and compared with their distributions across epochs using robust Z-scores based on the median and median absolute deviation. An electrode is flagged within an epoch when either measurement exceeds the threshold of 3.5.
+
+An epoch is rejected only when the number of flagged electrodes reaches at least 5\% of the evaluated channels, with a minimum of three channels. This avoids discarding an entire trial because of an isolated abnormal electrode while removing trials affected by more widespread artifacts.
+
+\end{enumerate}
+
+After these steps, the retained epochs were exported as compressed \texttt{NPZ} files containing EEG signals, binary labels, electrode names, sampling frequency, and time coordinates. These files form the common input dataset for the subsequent machine learning and deep learning experiments.
+
+
+\subsection{Processed dataset and quality checks}
+The resulting dataset contains \textbf{42 participants and 23,352 retained epochs}, comprising 20,070 Standard (85.95\%) and 3,282 Target (14.05\%) epochs. Each epoch has \textbf{127 channels and 251 time points at 250 Hz}. This is the format used by the classification notebooks after preprocessing.
+
+The data are divided by participant: subjects \texttt{sub-01}--\texttt{sub-32} for training (17,746 trials), \texttt{sub-33}--\texttt{sub-37} for validation (2,731 trials), and \texttt{sub-38}--\texttt{sub-42} for testing (2,875 trials). This prevents trials from one participant appearing in different splits. Electrode names are checked and reordered to a common reference sequence before combining subjects; in particular, an identical column index must represent the same physical electrode across files.
+
+\reportfigfixed{02_dataset_split_and_class_balance.png}{0.98}{Number of retained trials across the train, validation, and test participants and the imbalance between Standard and Target.}{fig:split}
+\reportfigfixed{03_montage_and_postprocessing_qc.png}{0.99}{Electrode montage and postprocessing signal-quality view used to inspect the exported dataset.}{fig:qc}
+
+
+
+\subsection{What the Processed EEG Shows}
+
+After preprocessing, the EEG epochs were averaged separately for Standard and Target stimuli to examine differences in their event-related responses. Three visualizations were used to inspect the temporal, spatial, and frequency characteristics of the processed signals.
+
+\textbf{ERP waveforms (Figure~\ref{fig:erp}).}
+The grand-average waveforms at Fz, Cz, and Pz show noticeable differences between Standard and Target stimuli, particularly in the 300--600 ms interval. At Fz, Standard produces a stronger late positive response, whereas Target shows a more negative waveform. At Cz, Target exhibits a positive response while Standard becomes negative. The largest separation appears at Pz, where Target reaches approximately $+7\,\mu$V around 450 ms, while Standard falls to approximately $-6\,\mu$V around 550--600 ms. This prominent centro-parietal difference is consistent with the P300/P3b response associated with task-relevant Target stimuli.
+
+\reportfig{04_grand_average_erp.png}{0.98}{Grand-average ERP waveforms for Standard and Target stimuli at Fz, Cz, and Pz. Shaded bands represent participant-level standard errors. The strongest Target--Standard separation appears at Pz during the P300 interval.}{fig:erp}
+\FloatBarrier
+
+\textbf{Scalp topography (Figure~\ref{fig:topography}).}
+The Target-minus-Standard amplitude map, averaged over 300--600 ms, shows that the difference between the two stimulus classes is not uniformly distributed across the scalp. Positive differences are concentrated toward the parietal region, while negative differences appear over frontal areas. This spatial pattern agrees with the ERP waveforms in Figure~\ref{fig:erp}, where Target has a stronger positive response at Pz but a weaker late positive response at Fz. It supports using information from multiple electrodes rather than relying on a single channel.
+
+\reportfig{05_p300_target_minus_standard_topography.png}{0.68}{Scalp distribution of the mean Target-minus-Standard ERP amplitude between 300 and 600 ms. Positive values indicate higher Target amplitudes, while negative values indicate higher Standard amplitudes.}{fig:topography}
+\FloatBarrier
+
+\textbf{Power spectral density (Figure~\ref{fig:psd}).}
+The PSD curves at Pz show broadly similar frequency distributions for Standard and Target, with relatively strong activity around 9--11 Hz and decreasing power at higher frequencies. Standard generally exhibits slightly higher spectral power across much of the displayed range, although the two spectra overlap considerably. Therefore, the frequency-domain differences are less visually pronounced than the temporal ERP differences. This suggests that spectral characteristics may provide complementary information, but their usefulness for classification must be determined experimentally.
+
+\reportfig{06_pz_power_spectral_density.png}{0.85}{Power spectral density at Pz for Standard and Target epochs after preprocessing. The two classes have broadly similar spectral profiles, with relatively small differences across the analyzed frequency range.}{fig:psd}
+\FloatBarrier
+
+\textbf{Connection to feature extraction.}
+These observations motivate the four feature extraction strategies evaluated in the following section. The differences in ERP waveforms support using time-dependent amplitude features. Their spatial distribution motivates selecting informative electrodes or retaining information from the entire scalp. Finally, the spectral analysis provides a basis for investigating frequency-domain and wavelet features.
+
+The four strategies therefore examine different ways of representing the same EEG epochs, from directly sampled ERP waveforms to channel selection, dimensionality reduction, and engineered features. Their effectiveness is compared through the classification experiments rather than inferred from the visualizations alone.
+
+\section{Feature Extraction}
+\subsection{Four ML strategies: from simple waveforms to engineered descriptors}
+All four feature extraction strategies use the same preprocessed EEG epochs. Before feature extraction, the ML notebook aligns electrode order across participants, converts the recordings from volts to microvolts when detected as necessary, performs an additional pre-stimulus baseline adjustment, and limits amplitudes to ±150 µV. Feature selection, scaling, and PCA are fitted using the training data only, then applied unchanged to validation and test data.
+
+The four strategies provide alternative representations of the same EEG signals, progressing from directly sampled ERP waveforms to data-driven channel selection, whole-head dimensionality reduction, and a combination of temporal, statistical, spectral, and wavelet features. Each representation is evaluated independently using the same six classifiers, resulting in 24 ML experiments.
+
+\subsubsection*{Strategy 1: ERP-31 --- fixed waveform baseline}
+Select \textbf{31 predefined electrodes} covering frontal, central, parietal, and occipital locations, including Fz, Cz, Pz, CPz, and POz. Use the 100--700 ms segment following stimulus onset and keep every fourth sample. Each electrode contributes 38 amplitude values; flattening these trajectories produces \textbf{1,178 features per trial}. The classifier receives all 1,178 standardized amplitudes. This is the simplest strategy because it keeps known electrode-time samples without constructing peak or frequency statistics.
+
+\subsubsection*{Strategy 2: ERP-Top10 --- data-selected electrodes}
+Start from all \textbf{127 electrodes} in the same 100--700 ms window, producing \textbf{4,826 amplitude features} (127 channels with 38 time samples each). Fit a Random Forest on the training set to measure feature importance, sum importances across the 38 samples belonging to each electrode, and select the ten highest-ranked electrodes. Retain all 38 samples from each of those channels, giving \textbf{380 input features} for each classifier. This tests whether a small, automatically selected electrode subset can replace a fixed montage.
+
+\subsubsection*{Strategy 3: ERP-127-PCA --- whole-head compression}
+Again begin with the \textbf{4,826 waveform amplitudes} from all 127 channels. Instead of discarding electrodes, standardize the training features and use principal component analysis (PCA) to compress their joint temporal and spatial variation to \textbf{128 principal components}. These 128 values are passed to each classifier. The approach reduces the number of dimensions while preserving information distributed across electrodes, although each component is less straightforward to interpret as a named channel and latency.
+
+\subsubsection*{Strategy 4: Advanced-31 --- engineered EEG features}
+Return to the 31-electrode montage, but describe each epoch using several feature families rather than waveform samples alone. The notebook extracts \textbf{1,313 candidate features} including: average amplitudes in N100, P200, N200, P3a, P3b, and late slow-wave intervals; P300 peak amplitude, latency, area and slope; N200 minimum, RMS, peak-to-peak range, variance, skewness and kurtosis; Hjorth activity/mobility/complexity; differences between electrode pairs; short waveform trajectories at six representative electrodes; delta/theta/alpha/beta power, relative power, theta/beta ratio and spectral entropy; and multilevel db4 wavelet energy and entropy. ANOVA F-scores computed on training data select the \textbf{180 highest-ranked features}, which are then standardized and supplied to each classifier.
+
+This final strategy is more informative in form, not automatically better by definition: it can capture timing, scalp differences and frequency structure, but it also introduces more design choices. The test comparison is therefore used to see whether the added representation complexity is worthwhile.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Features created and features supplied to each classical classifier.}
+\label{tab:features}
+\begin{tabular}{p{0.26\linewidth}p{0.40\linewidth}rr}
+\toprule
+Strategy & Representation / reduction & Extracted & Model input \\
+\midrule
+ERP-31 & 31 channels, decimated 100--700 ms waveforms & 1,178 & 1,178 \\
+ERP-Top10 & 127-channel waveforms, RF top-10 channels & 4,826 & 380 \\
+ERP-127-PCA & 127-channel waveforms, PCA compression & 4,826 & 128 \\
+Advanced-31 & ERP, statistical, spatial, spectral, wavelet; ANOVA top-k & 1,313 & 180 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\reportfig{10_ml_feature_dimensionality.png}{0.82}{Original and final feature dimensions for the four ML representations.}{fig:dimensions}
+
+Figure~\ref{fig:selected} provides a useful link back to the ERP plots. The selected-channel ranking emphasizes Pz and other posterior/centro-parietal electrodes. The highest ANOVA-ranked Advanced-31 features include Pz/CPz P3b-window averages, P300-area descriptors and trajectories around 440--520 ms. Their locations and timing are consistent with the class differences shown in Figures~\ref{fig:erp} and \ref{fig:topography}; the figure identifies predictive associations rather than proving physiological causation.
+
+\reportfig{11_ml_selected_channels_and_advanced_features.png}{0.99}{Ten selected electrodes for ERP-Top10 and top-ranked Advanced-31 features. Rankings are based on training data.}{fig:selected}
+\reportfig{12_ml_pca_explained_variance.png}{0.85}{Cumulative explained variance across the PCA components used by ERP-127-PCA.}{fig:pca}
+\FloatBarrier
+
+\subsection{Deep learning input}
+EEGNet does \textbf{not} use any of the four hand-built ML feature vectors. It receives the preprocessed epoch directly as a \textbf{127 by 251 channel-time array}. Its temporal and spatial convolutions learn representations during training. Only mild data augmentation is applied to training batches: Gaussian noise with a standard deviation equal to 1\% of the global training-signal standard deviation (application probability 0.20), and channel dropout with transform probability 0.10 and per-channel drop probability 0.05. Validation and test epochs are not augmented. The ML-specific amplitude clipping is not part of the DL input code, so the two branches should be regarded as sharing the exported EEG epochs rather than identical subsequent input conditioning.
+
+
+\section{Classifiers and Experiments}
+
+\subsection{Classical Machine Learning}
+
+Four feature extraction strategies were evaluated using the same six classifiers, resulting in \textbf{24 ML experiments}. Each classifier was trained independently on the feature vectors produced by each strategy. This setup allows the influence of feature representation and classifier choice to be compared under the same participant split.
+
+The six classifiers were selected to cover different approaches to classification, from linear decision boundaries to nonlinear models and ensemble learning.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Classical ML classifiers used in the 24 experiments.}
+\label{tab:classifiers}
+\begin{tabular}{p{0.27\linewidth}p{0.65\linewidth}}
+\toprule
+Classifier & Description \\
+\midrule
+Shrinkage LDA &
+A linear classifier using regularized covariance estimation to handle correlated EEG features. \\
+
+Logistic Regression &
+A regularized linear classifier that estimates class probabilities, with class balancing applied in the standalone model. \\
+
+Calibrated Linear SVM &
+A linear margin-based classifier whose outputs are calibrated to obtain class probabilities. \\
+
+RBF SVM &
+A nonlinear kernel classifier capable of identifying more complex relationships between EEG features. \\
+
+Random Forest &
+An ensemble of decision trees that captures nonlinear feature interactions and decision boundaries. \\
+
+Soft Ensemble &
+Combines Shrinkage LDA, Logistic Regression, and RBF SVM by averaging their predicted class probabilities with equal weights. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For each feature strategy, the six classifiers were fitted using the training set. The resulting models generated Target-class probabilities for validation and test trials. These probabilities were subsequently used for threshold tuning and performance evaluation, as described in Section~\ref{sec:evaluation}.
+
+The same six-classifier setup was applied to ERP-31, ERP-Top10, ERP-127-PCA, and Advanced-31. The resulting 24 experiments allow the performance of different feature representations to be compared without changing the set of classifiers.
+
+\subsection{Deep Learning: EEGNet with Six Loss Weights}
+
+Unlike classical ML, which uses explicitly extracted features, EEGNet learns temporal and spatial representations directly from the preprocessed EEG epochs. Each input trial contains \textbf{127 channels and 251 time points}. Temporal convolutions capture time-dependent signal patterns, while spatial convolutions combine information across electrodes.
+
+The implemented EEGNet contains \textbf{3,394 trainable parameters} and uses a dropout rate of 0.30.
+
+\textbf{Training configuration.}
+The network was trained using AdamW with a learning rate of $10^{-4}$, weight decay of $10^{-4}$, and batch size 128. Training was limited to 100 epochs.
+
+A ReduceLROnPlateau scheduler monitored validation weighted loss and reduced the learning rate by a factor of 0.5 after three epochs without improvement. Early stopping was applied with patience 15. For each experiment, the checkpoint with the lowest validation weighted loss was saved and subsequently reloaded for evaluation.
+
+\textbf{Data augmentation.}
+To improve robustness without substantially modifying the original EEG characteristics, two mild augmentation techniques were applied during training:
+
+\begin{itemize}
+    \item \textbf{GaussianNoise:} Random noise was added with probability 0.20, using a standard deviation equal to 1\% of the global training-signal standard deviation.
+    \item \textbf{ChannelsDropout:} Applied with probability 0.10, with an independent probability of 0.05 of dropping each electrode channel.
+\end{itemize}
+
+These augmentations were applied only to training batches. Validation and test epochs were evaluated without augmentation.
+
+\textbf{Class-weight experiments.}
+The dataset is imbalanced, with approximately 86\% Standard trials and 14\% Target trials. Consequently, a model trained using ordinary cross-entropy may place greater emphasis on correctly classifying the majority Standard class.
+
+To investigate this issue, weighted cross-entropy was used. The Standard class weight was fixed at 1, while the Target weight was varied from 1 to 6.
+
+The six configurations were:
+
+\begin{center}
+\textbf{1:1, 1:2, 1:3, 1:4, 1:5, and 1:6}
+\end{center}
+
+All six experiments used the same EEGNet architecture, participant split, optimizer, augmentation policy, and training procedure. Only the Target loss weight was changed.
+
+Increasing the Target weight assigns a greater penalty to errors involving Target samples during optimization. This can encourage stronger Target detection, but it may also increase the number of Standard trials incorrectly classified as Target. Therefore, increasing the class weight does not necessarily produce a higher Target F1-score.
+
+Each trained checkpoint was evaluated using the same threshold tuning and test evaluation procedure described below.
+
+\subsection{Threshold Tuning and Evaluation}
+\label{sec:evaluation}
+
+Both classical ML and EEGNet follow the same general evaluation procedure. Each trained model produces probabilities for the Target class. Instead of using the default decision threshold of 0.5, a threshold is selected separately for every experiment using the validation set.
+
+\textbf{Threshold selection.}
+For each candidate threshold, a trial is classified as Target if its predicted Target probability is greater than or equal to that threshold; otherwise, it is classified as Standard.
+
+The threshold is selected to maximize the \textbf{Target F1-score on the validation set}. Target F1 balances precision, which measures the reliability of predicted Target labels, and recall, which measures the proportion of actual Targets correctly detected.
+
+The two notebooks use slightly different threshold search ranges:
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Threshold tuning configurations for ML and DL.}
+\label{tab:threshold_search}
+\begin{tabular}{lccc}
+\toprule
+Method & Threshold range & Step size & Selection criterion \\
+\midrule
+Classical ML & 0.10--0.90 & 0.01 & Validation Target F1 \\
+EEGNet & 0.05--0.95 & 0.025 & Validation Target F1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For both approaches, if multiple thresholds produce the same maximum Target F1-score, the threshold closest to 0.5 is preferred.
+
+In the EEGNet experiments, threshold tuning is performed after reloading the checkpoint with the lowest validation weighted loss. Thus, checkpoint selection and threshold selection are two separate operations.
+
+\textbf{Test evaluation.}
+After threshold tuning, the selected threshold is applied unchanged to the predicted Target probabilities on the held-out test set. No additional threshold adjustment is performed using test labels.
+
+The main evaluation metrics are:
+
+\begin{itemize}
+    \item \textbf{Target Precision:} The proportion of predicted Target trials that are actually Target.
+    \item \textbf{Target Recall:} The proportion of actual Target trials correctly detected.
+    \item \textbf{Target F1-score:} The balance between Target precision and recall.
+    \item \textbf{Standard-class metrics:} Precision, recall, and F1-score for the majority class, used to examine the effect of false Target predictions.
+    \item \textbf{PR-AUC and ROC-AUC:} Measures of discrimination based on predicted probabilities across decision thresholds.
+\end{itemize}
+
+\textbf{Primary comparison metric.}
+Target F1 is used as the main performance metric because Target is the minority class and the primary stimulus of interest. With approximately 86\% Standard trials, a classifier that always predicts Standard could achieve high overall accuracy while failing to identify any Target trials.
+
+Target F1 is therefore more informative for comparing the ability of models to detect Target stimuli while controlling false-positive predictions. Standard-class performance, accuracy, and threshold-independent metrics are still reported to provide a more complete assessment.
+
+Finally, all \textbf{30 experiments (24 ML and 6 EEGNet)} are compared and ranked according to their \textbf{Test Target F1-scores}. The complete results and the differences between the best-performing configurations are presented in the following section.
+
+
+
+\section{Test Results and Analysis}
+
+\subsection{Results of the 24 ML experiments}
+Table~\ref{tab:ml24} gives the \textbf{Test Target F1 of all 24 feature--classifier combinations}. Figure~\ref{fig:mlclass} shows the complete class-specific precision, recall and F1 results, and Figure~\ref{fig:ml_ranking} gives the ranking metrics across runs.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Test Target F1 for all 24 ML runs (highest in each row bold).}
+\label{tab:ml24}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+Feature strategy & LDA & Logistic Reg. & Linear SVM & RBF SVM & Random Forest & Soft Ensemble \\
+\midrule
+ERP-31 & 0.6040 & 0.6170 & 0.6458 & \textbf{0.7000} & 0.6468 & 0.6800 \\
+ERP-Top10 & 0.6183 & 0.6313 & 0.6291 & \textbf{0.6606} & 0.6152 & 0.6574 \\
+ERP-127-PCA & 0.7109 & 0.7048 & 0.6916 & 0.7130 & 0.6518 & \textbf{0.7337} \\
+Advanced-31 & 0.7052 & 0.7182 & 0.7040 & 0.7114 & 0.6499 & \textbf{0.7385} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\reportfig{07_ml_all_runs_class_metrics.png}{0.99}{Standard and Target precision, recall and F1 for every ML feature--classifier combination on the test set.}{fig:mlclass}
+\reportfig{08_ml_all_runs_ranking_metrics.png}{0.99}{Test PR-AUC (left) and ROC-AUC (right) for all 24 classical ML experiments, grouped by four feature representations and six classifiers.}{fig:ml_ranking}
+\FloatBarrier
+
+The simplest fixed 31-channel waveform representation achieves its best Target F1 of \textbf{0.7000} with RBF SVM. This indicates that waveform amplitudes alone carry substantial discriminative information and that a nonlinear classifier can benefit from them. Reducing the full waveform to ten selected channels, however, yields a lower best F1 of \textbf{0.6606}. The selected electrodes are relevant, but the removal of most spatial channels may discard complementary information; the results do not support the assumption that fewer channels always improve performance.
+
+Keeping all electrodes and compressing them with PCA performs better: ERP-127-PCA reaches \textbf{0.7337} with Soft Ensemble. This suggests that distributed EEG patterns contain useful information even after dimensionality reduction. The highest ML result is \textbf{Advanced-31 + Soft Ensemble, Test Target F1 = 0.7385}. The engineered representation explicitly combines the P3b-time information seen in the ERP plots with amplitude shape, spatial contrasts and frequency descriptors; the ensemble then combines three different decision rules. This is a plausible explanation for its relative success, supported by the observed comparisons, rather than a claim that any individual feature family has been causally proven superior.
+
+For the best ML run, \textbf{Target precision = 0.7239} and \textbf{Target recall = 0.7536}. On the 414 Target and 2,461 Standard test trials, this corresponds to \textbf{312 correctly detected Targets}, 102 missed Targets and \textbf{119 Standard trials falsely predicted as Target}. Its Test Target F1 is higher than the other 23 ML combinations because its final precision--recall trade-off is strongest on the evaluated test participants.
+
+\subsection{Results of the six EEGNet experiments}
+All six runs use the same EEGNet and training setup; only the Standard:Target loss-weight ratio changes. Table~\ref{tab:dl6} contains the saved test metrics. Figure~\ref{fig:dlweight} illustrates how the weight choices affect precision, recall and F1.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Test results for the six EEGNet loss-weight configurations.}
+\label{tab:dl6}
+\begin{tabular}{lrrrrr}
+\toprule
+Std:Target weight & Target precision & Target recall & Target F1 & PR-AUC & ROC-AUC \\
+\midrule
+1:1 & 0.7114 & 0.7681 & 0.7387 & 0.8152 & 0.9452 \\
+1:2 & 0.7464 & 0.7536 & 0.7500 & 0.8131 & 0.9458 \\
+1:3 & 0.7072 & 0.7585 & 0.7319 & 0.7969 & 0.9407 \\
+1:4 & 0.7945 & 0.7005 & 0.7445 & 0.8157 & 0.9459 \\
+\textbf{1:5} & 0.7783 & 0.7464 & \textbf{0.7620} & \textbf{0.8310} & \textbf{0.9506} \\
+1:6 & 0.7195 & 0.7681 & 0.7430 & 0.8188 & 0.9479 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\reportfig{13_dl_weight_grid_on_unseen_test.png}{0.99}{Target precision, recall and F1 across the six EEGNet class-weight configurations on the test set.}{fig:dlweight}
+\reportfig{14_dl_validation_selection_and_thresholds.png}{0.97}{Saved per-run decision thresholds and validation/test Target F1.}{fig:dlthreshold}
+\reportfig{15_dl_all_runs_roc_pr.png}{0.98}{Test ROC and precision--recall curves for the six EEGNet runs.}{fig:dlroc}
+\reportfig{16_dl_all_runs_confusion_matrices.png}{0.99}{Test confusion matrices showing correct classifications, missed Targets and false Target alarms for all six weight settings.}{fig:dlcm}
+\FloatBarrier
+
+The best DL result on the test set is \textbf{EEGNet with loss weights 1:5: Target F1 = 0.7620}. It combines \textbf{0.7783 precision} with \textbf{0.7464 recall}, rather than maximizing either one in isolation. For example, the 1:4 run has a slightly higher Target precision (0.7945) but noticeably lower recall (0.7005), reducing its F1 to 0.7445. The 1:1 and 1:6 runs both recover more Targets (recall 0.7681) but generate more false alarms, so their F1 scores remain below 1:5. Increasing the Target loss weight therefore does not automatically improve the final classifier.
+
+On the test set, EEGNet 1:5 correctly identifies \textbf{309 of 414 Target trials}, misses 105 Targets, and incorrectly labels \textbf{88 of 2,461 Standard trials} as Target. These counts explain why its F1 is strongest: it maintains relatively high Target recall while keeping false positives lower than other high-recall settings. Its PR-AUC (0.8310) and ROC-AUC (0.9506) are also the highest of the six EEGNet configurations, supporting its ranking beyond one threshold.
+
+\subsection{Best ML versus best DL on the test set}
+\begin{table}[htbp]
+\centering\small
+\caption{Comparison of the highest-Test-Target-F1 ML and DL runs.}
+\label{tab:best}
+\begin{tabular}{p{0.40\linewidth}rrrr}
+\toprule
+Method & Target P & Target R & Target F1 & PR-AUC \\
+\midrule
+Advanced-31 + Soft Ensemble & 0.7239 & 0.7536 & 0.7385 & 0.8152 \\
+\textbf{EEGNet, 1:5} & \textbf{0.7783} & 0.7464 & \textbf{0.7620} & \textbf{0.8310} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The best EEGNet configuration exceeds the best ML configuration by \textbf{0.0235 Test Target F1} (2.35 percentage points). Their Target recalls are close: the ML ensemble detects 312 Targets and EEGNet detects 309. The difference is mainly in \textbf{precision}: EEGNet makes only 88 false Target predictions versus 119 for the ML ensemble. In other words, the better F1 does not result from finding substantially more Targets; EEGNet makes fewer false alarms while preserving almost the same Target detection rate. The raw channel-by-time input and jointly learned temporal/spatial filters are plausible advantages of EEGNet, although the present experiments do not isolate a single mechanism responsible for the gain.
+
+\section{Answers to the Research Questions}
+
+\subsection{What is the best single-trial classification result for frequent versus target stimuli?}
+
+The best single-trial classification result was achieved by EEGNet with a class-weight ratio of 1:5, reaching a target F1-score of 0.7620 on the test set. The model achieved a precision of 0.7783 and a recall of 0.7464, correctly identifying 309 out of 414 target trials, with 105 false negatives and 88 false positives.
+
+Target F1 was used as the main evaluation metric because target trials account for only about 14\% of the dataset. Overall accuracy could be misleading due to the predominance of standard trials, whereas target F1 directly reflects the balance between detecting targets and avoiding false-positive predictions.
+
+
+\subsection{Is deep learning better for single-trial classification than standard ML?}
+\textbf{Yes, in the comparison reported here, but by a modest margin.} The best EEGNet run scores 0.7620 against 0.7385 for the best ML run, a gain of 0.0235 Test Target F1. Its improvement mainly comes from higher Target precision and fewer false positives at similar recall. The result supports EEGNet as the stronger of the configurations tested on these five test participants; it does not mean that every DL configuration beats every ML method. The Advanced-31 ensemble remains competitive and exposes its inputs more directly.
+
+\subsection{Are the features discovered by deep learning explainable?}
+\textbf{Only to a limited extent from the current implementation.} EEGNet is structured to learn temporal filters and spatial relationships between EEG channels, but the saved experiments contain no channel-by-time attribution or filter-visualization analysis identifying the specific evidence behind its decisions. It would therefore be inaccurate to claim that the network has demonstrably learned a particular P300 peak or electrode. The ML branch is more directly interpretable: ERP-31 features correspond to named electrode-time amplitudes, ERP-Top10 reports selected channels, and Advanced-31 reports P3b-window, P300-area, spectral and wavelet descriptors. The ERP curves and scalp maps help connect these engineered features to plausible EEG responses; comparable explanations for EEGNet would require an additional attribution experiment.
+
+
+\clearpage
+\section{Group Contributions}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Individual group member contributions. Percentages will be filled in by the group.}
+\label{tab:contributions}
+\renewcommand{\arraystretch}{1.5}
+\setlength{\tabcolsep}{5pt}
+
+\begin{tabularx}{\linewidth}{@{}p{0.16\linewidth}p{0.27\linewidth}>{\raggedright\arraybackslash}X>{\centering\arraybackslash}p{0.12\linewidth}@{}}
+\toprule
+\textbf{Student ID} & \textbf{Member} & \textbf{Role} & \textbf{Percentage} \\
+\midrule
+24022479 & Nguyễn Quang Trường & Signal preprocessing & x \\
+24022297 & Phan Anh Đức & Signal preprocessing & x \\
+24022272 & Nguyễn Hoàng Công & Feature extraction and machine learning & x \\
+24022339 & Nguyễn Minh Hoàng & Feature extraction and machine learning & x \\
+24022285 & Nguyễn Danh Đạt & Deep learning, documentation, and project management & x \\
+\midrule
+\multicolumn{3}{r}{\textbf{Total}} & \textbf{100\%} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+\end{document}

@@ -1,10 +1,14 @@
 # EEG Mini Project: Kaggle Run Guide
 
-This folder contains the four notebooks used for the project:
+## Notebooks
 
 - `eeg-preprocessing.ipynb` — creates cleaned Oddball EEG epochs from the raw BrainVision recordings.
 - `eeg-ml.ipynb` — runs the four classical feature strategies and six ML classifiers.
+- `eeg-ml-oof.ipynb` — Experiment 7 uses five-fold stacking grouped by participant to combine out-of-fold (OOF) scores from Advanced-31, ERP-127-PCA, and xDAWN-Riemannian.
 - `eeg-dl.ipynb` — runs the EEGNet weighted-loss experiments.
+- `eeg-dl-31channels.ipynb` — EEGNet ablation with 31 predefined channels and the full −200 to +800 ms epoch.
+- `eeg-dl-positive.ipynb` — EEGNet ablation with all 127 channels and a +200 to +700 ms window.
+- `eeg-dl-positive-31channels.ipynb` — EEGNet ablation with 31 predefined channels and a +200 to +700 ms window.
 - `eeg-visualize.ipynb` — creates report figures from the preprocessed EEG and saved ML/DL outputs.
 
 ## Kaggle datasets
